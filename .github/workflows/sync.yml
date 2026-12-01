@@ -31,13 +31,11 @@ jobs:
           print(f"v4 {len(r['ipv4_cidrs'])} 段, v6 {len(r['ipv6_cidrs'])} 段")
           EOF
 
-      - name: Fetch locations (with fallback to last committed)
+      - name: Fetch locations (Referer + fallback to last committed)
         run: |
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
           if ! curl -fsSL --retry 3 --retry-delay 5 \
-               -A "$UA" \
-               -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
-               -H "Accept-Language: en-US,en;q=0.9" \
+               -A "best_ip-sync/1.0 (+https://github.com/xiyueboss/best_ip)" \
+               -H "Referer: https://speed.cloudflare.com/" \
                https://speed.cloudflare.com/locations -o /tmp/locations_raw.json; then
             echo "WARN: locations 拉取失败，回退使用仓库现有文件"
             cp locations /tmp/locations_raw.json
@@ -49,7 +47,7 @@ jobs:
           python3 scripts/format_ips.py 6
           python3 scripts/format_locations.py /tmp/locations_raw.json /tmp/locations
 
-      - name: Validate (guard against truncated data)
+      - name: Validate (guard against truncated official data)
         run: |
           python3 - <<'EOF'
           import json, sys
