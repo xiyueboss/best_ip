@@ -17,16 +17,35 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Fetch official data
+      - name: Fetch official ips (via API endpoint, bypasses WAF)
         run: |
-          curl -fsSL -A "Mozilla/5.0" https://www.cloudflare.com/ips-v4      -o /tmp/ips-v4
-          curl -fsSL -A "Mozilla/5.0" https://www.cloudflare.com/ips-v6      -o /tmp/ips-v6
-          curl -fsSL -A "Mozilla/5.0" https://speed.cloudflare.com/locations -o /tmp/locations_raw.json
+          curl -fsSL --retry 3 --retry-delay 5 \
+            https://api.cloudflare.com/client/v4/ips -o /tmp/ips.json
+          python3 - <<'EOF'
+          import json
+          d = json.load(open("/tmp/ips.json"))
+          assert d.get("success"), f"API 返回异常: {d}"
+          r = d["result"]
+          open("/tmp/ips-v4","w").write("\n".join(r["ipv4_cidrs"])+"\n")
+          open("/tmp/ips-v6","w").write("\n".join(r["ipv6_cidrs"])+"\n")
+          print(f"v4 {len(r['ipv4_cidrs'])} 段, v6 {len(r['ipv6_cidrs'])} 段")
+          EOF
+
+      - name: Fetch locations (with fallback to last committed)
+        run: |
+          if ! curl -fsSL --retry 3 --retry-delay 5 -A "Mozilla/5.0" \
+               https://speed.cloudflare.com/locations -o /tmp/locations_raw.json; then
+            echo "WARN: locations 拉取失败（可能也被 WAF 拦截），回退使用仓库现有文件"
+            cp locations /tmp/locations_raw.json
+          fi
+
+      - name: Build outputs
+        run: |
           python3 scripts/format_ips.py 4
           python3 scripts/format_ips.py 6
           python3 scripts/format_locations.py /tmp/locations_raw.json /tmp/locations
 
-      - name: Validate (guard against truncated official data)
+      - name: Validate (guard against truncated data)
         run: |
           python3 - <<'EOF'
           import json, sys
