@@ -33,9 +33,13 @@ jobs:
 
       - name: Fetch locations (with fallback to last committed)
         run: |
-          if ! curl -fsSL --retry 3 --retry-delay 5 -A "Mozilla/5.0" \
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          if ! curl -fsSL --retry 3 --retry-delay 5 \
+               -A "$UA" \
+               -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
+               -H "Accept-Language: en-US,en;q=0.9" \
                https://speed.cloudflare.com/locations -o /tmp/locations_raw.json; then
-            echo "WARN: locations 拉取失败（可能也被 WAF 拦截），回退使用仓库现有文件"
+            echo "WARN: locations 拉取失败，回退使用仓库现有文件"
             cp locations /tmp/locations_raw.json
           fi
 
