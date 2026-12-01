@@ -1,0 +1,55 @@
+name: Sync Official CF Data
+
+on:
+  schedule:
+    - cron: '0 4 1 * *'        # 每月 1 号 04:00 UTC（北京 12 点）
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Fetch official data
+        run: |
+          curl -fsSL -A "Mozilla/5.0" https://www.cloudflare.com/ips-v4      -o /tmp/ips-v4
+          curl -fsSL -A "Mozilla/5.0" https://www.cloudflare.com/ips-v6      -o /tmp/ips-v6
+          curl -fsSL -A "Mozilla/5.0" https://speed.cloudflare.com/locations -o /tmp/locations_raw.json
+          python3 scripts/format_ips.py 4
+          python3 scripts/format_ips.py 6
+          python3 scripts/format_locations.py /tmp/locations_raw.json /tmp/locations
+
+      - name: Validate (guard against truncated official data)
+        run: |
+          python3 - <<'EOF'
+          import json, sys
+          v4 = [l for l in open("/tmp/ips-v4_final") if l.strip()]
+          v6 = [l for l in open("/tmp/ips-v6_final") if l.strip()]
+          loc = json.load(open("/tmp/locations"))
+          ok = 5000 <= len(v4) <= 20000 and 400 <= len(v6) <= 5000 and len(loc) >= 250
+          print(f"v4={len(v4)} v6={len(v6)} loc={len(loc)} -> {'OK' if ok else 'FAIL'}")
+          sys.exit(0 if ok else 1)
+          EOF
+
+      - name: Replace files
+        run: |
+          cp /tmp/ips-v4_final ips-v4
+          cp /tmp/ips-v6_final ips-v6
+          cp /tmp/locations    locations
+
+      - name: Commit (always, keeps schedule alive)
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add ips-v4 ips-v6 locations
+          N=$(git diff --staged --numstat | wc -l)
+          git commit --allow-empty \
+            -m "sync: official CF data $(date -u +%F) [${N} file(s) changed]"
+          git push
